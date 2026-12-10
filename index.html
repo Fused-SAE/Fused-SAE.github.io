@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fused Kernels for Training Sparse Autoencoders</title>
+<meta name="description" content="CUDA kernels that select the top latents of a TopK sparse autoencoder inside the encoder product. The training step is about 3 times faster and uses about 3 times less energy, and the SAEs learn the same thing.">
+<meta property="og:title" content="Fused Kernels for Training Sparse Autoencoders">
+<meta property="og:description" content="Selecting the top latents while the scores are still on the chip makes TopK SAE training about 3× faster, with the same quality.">
+<meta property="og:type" content="article">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c2477f'/%3E%3Crect x='7' y='7' width='5' height='5' fill='%23fff'/%3E%3Crect x='20' y='13' width='5' height='5' fill='%23fff'/%3E%3Crect x='13' y='20' width='5' height='5' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/style.css">
+<script>
+  // Apply a saved theme before the page paints.
+  try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+</head>
+<body>
+
+<!-- Shared arrowheads for every diagram on the page. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" class="diagram">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+    <marker id="ah-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-accent"/></marker>
+    <marker id="ah-plum" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-plum"/></marker>
+    <marker id="ah-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-warn"/></marker>
+  </defs>
+</svg>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#top">Fused <span>SAE</span> Kernels</a>
+    <nav class="toc" aria-label="Sections">
+      <a href="#why">Why</a>
+      <a href="#sae">TopK SAEs</a>
+      <a href="#waste">The waste</a>
+      <a href="#encoder">Fused encoder</a>
+      <a href="#backward">Fused backward</a>
+      <a href="#results">Results</a>
+      <a href="#lessons">Lessons</a>
+      <a href="#limits">Limitations</a>
+    </nav>
+    <button class="theme-btn" id="theme-btn" aria-label="Switch light or dark theme" title="Switch theme">◐</button>
+  </div>
+  <div class="progress" id="progress"></div>
+</header>
+
+<div class="hero" id="top">
+  <div class="kicker">Course project · Programming AI Accelerators</div>
+  <h1>Fused Kernels for Training Sparse Autoencoders</h1>
+  <p class="lede">A TopK sparse autoencoder keeps only about one latent in a thousand, yet the usual training
+    step computes and stores all of them. We wrote CUDA kernels that pick the winners while the scores are
+    still on the chip, and that compute the gradients only for the winners. Training gets about
+    <b>3× faster</b> and uses about <b>3× less energy</b>, and the SAEs learn the same thing.</p>
+  <div class="authors">Hari Aakash K · Vedant Kulkarni · Yajat Rangnekar</div>
+  <div class="buttons">
+    <a class="btn primary" href="assets/report.pdf">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>
+      Report (PDF)</a>
+    <a class="btn" href="assets/slides.pdf">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+      Slides (PDF)</a>
+    <a class="btn" href="https://github.com/HariAakash646/PAIA-Project">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.3 3.6 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg>
+      Project code</a>
+    <a class="btn" href="https://github.com/gamemaker1/fused-kernels-sae">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4a2 2 0 0 0 1-1.7z"/><path d="M3.3 7 12 12l8.7-5M12 22V12"/></svg>
+      Library for sae_lens</a>
+  </div>
+
+  <div class="tiles">
+    <div class="tile"><div class="bar"></div><div class="label">faster training step than <code>sae_lens</code> with <code>torch.compile</code></div><div class="value">≈3<small>×</small></div><div class="label">on an RTX 2080 Ti; 2.5–2.8× on newer GPUs</div></div>
+    <div class="tile"><div class="bar"></div><div class="label">less GPU energy for each training step</div><div class="value">≈3<small>×</small></div><div class="label">measured on all three GPUs</div></div>
+    <div class="tile"><div class="bar"></div><div class="label">smaller table between the encoder and the top-k</div><div class="value">12<small>×</small></div><div class="label">40 MiB instead of 512 MiB per batch</div></div>
+    <div class="tile"><div class="bar"></div><div class="label">quality of the trained SAEs</div><div class="value">Same</div><div class="label">within the spread between random seeds</div></div>
+  </div>
+</div>
+
+<main>
+
+<!-- ============================================================ -->
+<section id="why">
+  <h2><span class="num">01</span>Why make SAE training faster?</h2>
+  <p>A language model seems to store more concepts than its layers have dimensions, so the concepts overlap
+    as directions in its activations. A <b>sparse autoencoder</b> (SAE) pulls them apart again. It rewrites each
+    activation as a combination of a few entries from a very large learned dictionary. Many of those entries turn out to
+    stand for a single, human-readable idea, such as Arabic script or DNA sequences.</p>
+  <p>One SAE is never enough, though. Interpretability teams train whole suites of them, one for every layer,
+    every position in the layer and every dictionary size. For Gemma Scope alone, researchers released more than
+    400 SAEs, trained with more than a fifth of the compute that was used to train GPT-3. So every millisecond saved in
+    one training step is saved thousands of times over.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="sae">
+  <h2><span class="num">02</span>A TopK SAE in one picture</h2>
+  <p class="sub">Score every latent, keep the top k, and rebuild the input from those few.</p>
+
+  <figure class="wide">
+    <div class="card">
+      <svg class="diagram" viewBox="0 0 900 290" role="img" aria-label="Diagram of a TopK sparse autoencoder: the activation x goes through the encoder to a score for every latent; only the top k scores are kept; the decoder adds up the k chosen dictionary entries to give the reconstruction.">
+        <!-- x -->
+        <g id="sae-x"></g>
+        <polygon points="100,70 210,22 210,238 100,190" class="tensor"/>
+        <text x="155" y="127" class="t-mid t-bold">encoder</text>
+        <text x="155" y="145" class="t-mid t-sm t-muted">score each latent</text>
+        <g id="sae-p"></g>
+        <line x1="258" y1="130" x2="288" y2="130" class="arrow" marker-end="url(#ah)"/>
+        <rect x="292" y="102" width="96" height="56" rx="6" class="lib"/>
+        <text x="340" y="126" class="t-mid t-bold">keep top k</text>
+        <text x="340" y="144" class="t-mid t-sm t-muted">zero the rest</text>
+        <line x1="388" y1="130" x2="410" y2="130" class="arrow" marker-end="url(#ah)"/>
+        <g id="sae-z"></g>
+        <polygon points="462,22 572,70 572,190 462,238" class="tensor"/>
+        <text x="517" y="127" class="t-mid t-bold">decoder</text>
+        <text x="517" y="145" class="t-mid t-sm t-muted">add k rows</text>
+        <g id="sae-xh"></g>
+        <!-- labels -->
+        <text x="64" y="222" class="t-mid t-sm t-bold">activation x</text>
+        <text x="64" y="238" class="t-mid t-xs t-muted">d numbers</text>
+        <text x="245" y="262" class="t-mid t-sm t-bold">scores</text>
+        <text x="245" y="278" class="t-mid t-xs t-muted">one per latent (n)</text>
+        <text x="425" y="262" class="t-mid t-sm t-bold">sparse code</text>
+        <text x="425" y="278" class="t-mid t-xs t-muted">only k are non-zero</text>
+        <text x="609" y="222" class="t-mid t-sm t-bold">reconstruction x̂</text>
+        <text x="609" y="238" class="t-mid t-xs t-muted">should match x</text>
+        <!-- example box -->
+        <rect x="672" y="46" width="222" height="168" rx="10" class="fill-plum-soft"/>
+        <text x="690" y="74" class="t-plum">Qwen3 0.6B, middle layer</text>
+        <text x="690" y="102" class="t-sm">d = 1,024 numbers in x</text>
+        <text x="690" y="126" class="t-sm">n = 32,768 latents</text>
+        <text x="690" y="150" class="t-sm">k = 32 latents kept</text>
+        <text x="690" y="178" class="t-sm t-bold">≈ 1 latent in 1,000 is used</text>
+        <text x="690" y="198" class="t-xs t-muted">batches of 4,096 tokens</text>
+      </svg>
+    </div>
+    <figcaption><b>The TopK SAE.</b> The encoder gives a score to each of the n latents. Only the k largest scores
+      survive. Each surviving latent is one dictionary entry, a row of the decoder weights, and the reconstruction is
+      their weighted sum. Training makes x̂ as close as possible to x.</figcaption>
+  </figure>
+
+  <p>In formulas, with weights <span class="math">W<sub>enc</sub></span> and <span class="math">W<sub>dec</sub></span>:
+    the scores are <span class="math">p = x W<sub>enc</sub> + b<sub>enc</sub></span>, the code is
+    <span class="math">z = <span class="up">TopK</span>(p)</span>, and the reconstruction is
+    <span class="math">x̂ = z W<sub>dec</sub> + b<sub>dec</sub></span>. The loss is the squared error between
+    <span class="math">x</span> and <span class="math">x̂</span>.</p>
+
+  <div class="callout plum">
+    <span class="title">A second selection: reviving dead latents</span>
+    <p>Some latents stop winning for any token. After 500 steps without a win we call them <i>dead</i>. An
+      auxiliary loss (AuxK) gives them a second chance. The dead latents with the highest scores try to explain the part
+      of x that the main reconstruction missed, and many of them become useful again. For speed this matters,
+      because every step then has a <b>second, much larger selection</b>: up to 512 latents per token instead of 32.</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="waste">
+  <h2><span class="num">03</span>Where the work is wasted</h2>
+  <p class="sub">Five of the six big matrix products multiply mostly zeros.</p>
+  <p>One training step contains six large matrix products of the same size: two in the forward pass and four
+    in the backward pass. The standard step in <code>sae_lens</code>, the most widely used SAE library, stores
+    the code <span class="math">z</span> as a full table of n numbers per token, zeros included. So all six
+    products run at full size.</p>
+  <p>But only <b>one</b> of them truly needs every latent: the encoder product. To know which k scores are the
+    largest, you must compute all of them. Every other product only touches the k chosen latents of each token.</p>
+
+  <figure class="wide">
+    <div class="card">
+      <svg class="diagram" viewBox="0 0 900 330" role="img" aria-label="Six matrix products of a training step. In the standard step all six are full size. When only the k chosen latents are used, the encoder product stays full size and the other five shrink to about 0.1 percent.">
+        <text x="330" y="26" class="t-lg">Standard step: all n latents</text>
+        <text x="620" y="26" class="t-lg">Only the k chosen latents</text>
+        <g id="waste-rows"></g>
+        <line x1="0" y1="272" x2="900" y2="272" class="rule"/>
+        <text x="0" y="300" class="t-bold">Total work</text>
+        <text x="0" y="318" class="t-sm t-muted">in units of one product</text>
+        <text x="330" y="305" class="t-bold">6 units</text>
+        <text x="620" y="305" class="t-bold">≈ 1 unit</text>
+        <text x="700" y="305" class="t-accent">so at most ≈ 6× faster</text>
+      </svg>
+    </div>
+    <figcaption><b>The six products of one step.</b> Pink is the work that must happen. With n = 32,768 and
+      k = 32, each sparse product is about 0.1% of a dense one. That puts the ideal speedup of these six products at
+      about 6×. The encoder product sets a floor that no TopK training step can go below.</figcaption>
+  </figure>
+
+  <p>Earlier work already exploits part of this. OpenAI released sparse kernels for the decoder side with their
+    TopK SAE paper, and the libraries <code>sparsify</code> and FlexSAE do similar things. Our own first version (we
+    call it the <i>unfused</i> step) did the same, with sparse kernels for everything after the selection.</p>
+  <p>All of these approaches still leave one large cost, and it is about memory rather than arithmetic.</p>
+
+  <h3>A table that nobody needs</h3>
+  <p>A GPU has a small amount of very fast memory on the chip and a large, slower memory next to it (DRAM). Every
+    byte that goes out to DRAM and comes back costs time and energy. In all the approaches above, the encoder
+    product writes the full table of scores out to DRAM, and the top-k step then reads it all back to find the
+    winners. For Qwen3 0.6B, that table is <b>512 MiB per batch</b>, written and read every step to keep 0.1% of it.
+    In our unfused step, the encoder product and this top-k were 42–44% of the GPU time.</p>
+
+  <figure class="wide">
+    <div class="card">
+      <svg class="diagram" viewBox="0 0 900 360" role="img" aria-label="Left: the standard approach writes a 512 MiB score table to GPU memory and reads it back for the top-k. Right: our fused encoder keeps the scores on the chip and writes only a 40 MiB table of candidates.">
+        <!-- left panel -->
+        <text x="10" y="22" class="t-lg">Before: all scores go through DRAM</text>
+        <rect x="10" y="40" width="410" height="96" rx="10" class="chip"/>
+        <text x="22" y="58" class="t-xs t-accent">ON THE CHIP · fast, small</text>
+        <rect x="30" y="72" width="150" height="44" rx="6" class="lib"/>
+        <text x="105" y="99" class="t-mid">encoder product</text>
+        <rect x="260" y="72" width="140" height="44" rx="6" class="lib"/>
+        <text x="330" y="99" class="t-mid">top-k</text>
+        <rect x="10" y="168" width="410" height="180" rx="10" class="dram"/>
+        <text x="22" y="338" class="t-xs t-muted">GPU MEMORY (DRAM) · large, slower</text>
+        <rect x="60" y="204" width="310" height="112" rx="4" class="big"/>
+        <text x="215" y="252" class="t-mid t-bold">every score of every token</text>
+        <text x="215" y="272" class="t-mid t-sm">4,096 × 32,768 values · 512 MiB</text>
+        <line x1="105" y1="116" x2="105" y2="200" class="arrow-plum" marker-end="url(#ah-plum)"/>
+        <text x="113" y="160" class="t-sm t-plum">write</text>
+        <line x1="330" y1="204" x2="330" y2="120" class="arrow-plum" marker-end="url(#ah-plum)"/>
+        <text x="338" y="160" class="t-sm t-plum">read back</text>
+
+        <!-- right panel -->
+        <text x="480" y="22" class="t-lg">Ours: pick candidates on the chip</text>
+        <rect x="480" y="40" width="410" height="96" rx="10" class="chip"/>
+        <text x="492" y="58" class="t-xs t-accent">ON THE CHIP · fast, small</text>
+        <rect x="498" y="68" width="230" height="52" rx="6" class="kernel"/>
+        <text x="613" y="90" class="t-mid t-bold">fused encoder</text>
+        <text x="613" y="108" class="t-mid t-sm">product + best T of each tile</text>
+        <rect x="752" y="72" width="120" height="44" rx="6" class="lib"/>
+        <text x="812" y="99" class="t-mid">top-k</text>
+        <rect x="480" y="168" width="410" height="180" rx="10" class="dram"/>
+        <text x="492" y="338" class="t-xs t-muted">GPU MEMORY (DRAM) · large, slower</text>
+        <rect x="530" y="204" width="310" height="112" rx="4" fill="none" class="zoom" style="stroke: var(--axis)"/>
+        <text x="832" y="306" class="t-end t-xs t-muted">the 512 MiB table is never written</text>
+        <rect x="560" y="222" width="88" height="31" rx="3" class="big"/>
+        <text x="660" y="236" class="t-sm t-bold">candidates</text>
+        <text x="660" y="252" class="t-xs">1,280 per token · 40 MiB</text>
+        <line x1="580" y1="120" x2="580" y2="218" class="arrow-accent" marker-end="url(#ah-accent)"/>
+        <text x="588" y="160" class="t-sm t-accent">write</text>
+        <path d="M628,222 V150 H812 V120" class="arrow-accent" marker-end="url(#ah-accent)"/>
+        <text x="720" y="166" class="t-sm t-accent">read back</text>
+      </svg>
+    </div>
+    <figcaption><b>The memory round trip.</b> Both rectangles in DRAM are drawn to scale. We keep a few
+      candidates from each block of scores while the block is still on the chip, so only the candidates go out to
+      DRAM.</figcaption>
+  </figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="encoder">
+  <h2><span class="num">04</span>Idea 1: choose the winners inside the encoder</h2>
+  <p class="sub">Select while computing, and check that nothing was missed.</p>
+
+  <p>The obvious plan is to compute the scores and select the top k in the same kernel. There is a catch. A fast
+    matrix product splits its output into <b>tiles</b>. Each group of GPU threads (a <i>block</i>) computes one
+    tile of 128 tokens × 128 latents. The 32,768 scores of a token are spread over 256 different blocks, and no
+    block ever sees a whole row. We could give one block a whole row, but then every block would have to load the
+    entire encoder weight matrix, and the product would be much slower.</p>
+  <p>So each block can only choose from its own small slice of each token's scores.</p>
+
+  <h3>First attempt: one global cut-off</h3>
+  <p>Our first design kept every score above a single threshold, taken from the previous step. It worked
+    beautifully on random test data. On real, trained SAEs it fell apart. Different tokens have scores of very
+    different sizes, so a cut-off that suits a quiet token lets through hundreds of values for a loud one and
+    overflows its buffer. For each such token we had to fall back to the full dense computation:</p>
+
+  <figure>
+    <div class="card">
+      <div class="waffles">
+        <div>
+          <div class="waffle-title">One global cut-off</div>
+          <div class="waffle-sub">≈ 87% of tokens recomputed densely</div>
+          <div class="waffle" id="waffle-threshold" role="img" aria-label="About 87 percent of the squares are red"></div>
+        </div>
+        <div>
+          <div class="waffle-title">Per-tile selection (ours)</div>
+          <div class="waffle-sub">no token recomputed on the same batches</div>
+          <div class="waffle" id="waffle-tile" role="img" aria-label="No square is red"></div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>Fallbacks on one batch of 4,096 tokens from a trained SAE.</b> Each square is 16 tokens, and red
+      squares had to be recomputed with the dense product. The pattern is the same on all four of our SAEs.</figcaption>
+  </figure>
+
+  <h3>What works: the best T of every tile</h3>
+  <div class="keyidea">Every tile keeps, for every token, its T largest scores. These are the token's
+    <i>candidates</i>. A normal top-k over the candidates then picks the winners.</div>
+  <p>This needs no threshold, and every token gets the same number of candidates, however large or small its scores
+    are. For Qwen3 0.6B, T = 5, so a token has 5 × 256 = 1,280 candidates instead of 32,768 scores.</p>
+  <p>There is exactly one way this can go wrong. If a single tile holds <i>more</i> than T of a token's true top k,
+    one of them gets cut. So we add a cheap check:</p>
+  <div class="callout">
+    <span class="title">The check</span>
+    <p>Let X be the k-th largest candidate of a token. If, in some tile, even the <i>smallest</i> candidate is at
+      least X, then that tile might be hiding another winner. We flag the token and compute its scores again with the
+      ordinary dense product.</p>
+  </div>
+  <p>The check never misses a lost winner. It sometimes flags a token where nothing was lost, which only costs a
+    little time. Try it below. The toy uses 8 tiles of 6 latents, keeps T = 3 per tile and selects k = 4.</p>
+
+  <figure class="wide" id="toy">
+    <div class="card">
+      <div class="chart-head">
+        <div>
+          <div class="chart-title">Try it: per-tile selection on one token</div>
+          <div class="chart-sub">Each box is a tile, and each number is a score.</div>
+        </div>
+      </div>
+      <div class="toy-controls" role="group" aria-label="Pick a kind of token">
+        <button data-mode="typical">Typical token</button>
+        <button data-mode="close">Close call</button>
+        <button data-mode="unlucky">Unlucky token</button>
+      </div>
+      <div class="toy-tiles" id="toy-tiles"></div>
+      <div class="toy-legend">
+        <span><i style="background:var(--cand)"></i>candidate (top 3 of its tile)</span>
+        <span><i style="background:var(--accent)"></i>selected (top 4 of the candidates)</span>
+        <span><i style="background:var(--plum)"></i>true winner that was cut</span>
+        <span><i style="background:transparent;border-color:var(--ink)"></i>true top 4</span>
+        <span><i style="background:var(--warn-soft);border-color:var(--warn)"></i>flagged tile</span>
+      </div>
+      <div class="toy-steps" id="toy-steps" aria-live="polite"></div>
+      <div class="toy-verdict" id="toy-verdict" aria-live="polite"></div>
+    </div>
+    <figcaption><b>Interactive.</b> “Typical” shows the common case. “Close call” puts three winners in one tile;
+      the check flags it even though nothing was lost. “Unlucky” puts all four winners in one tile, so one is cut, and
+      the check catches it.</figcaption>
+  </figure>
+
+  <details class="more">
+    <summary>Why the check can never miss a winner</summary>
+    <p>Suppose a true winner with score u was cut from tile j. It was cut because tile j already had T candidates
+      that are all at least u, so <b>the smallest candidate of tile j is at least u</b>.</p>
+    <p>Because u is missing, the candidates contain at most k − 1 of the true winners. So the k-th largest candidate
+      X can be no larger than the true k-th largest score, which is at most u. Putting the two together, the smallest
+      candidate of tile j is at least u, which is at least X. The check fires. Every token that passes the check
+      therefore has exactly the same top k as a full dense top-k, apart from floating-point rounding.</p>
+  </details>
+
+  <h3>How big should T be?</h3>
+  <p>A bigger T makes fallbacks rarer but writes more candidates. We picked T with a simple model. If a token's 32
+    winners landed in the 256 tiles at random, each tile would get 1/8 of a winner on average. We take the smallest T for
+    which the chance that <i>any</i> tile of the token gets T or more is below 1 in 10,000. That gives T = 5 for Qwen3
+    0.6B, and T = 5 or 6 for our other SAEs.</p>
+  <p>Trained SAEs are far from random: a few latents are wildly popular. Even so, the model held up. On 81,920
+    held-out tokens per SAE, at most 3 tokens needed a fallback. During training it was 0.01 to 0.6 tokens per batch of
+    4,096 on average.</p>
+
+  <h3>Inside the kernel</h3>
+  <p>We built the fused encoder on NVIDIA's CUTLASS library for matrix products and replaced its final stage, the
+    <i>epilogue</i>. After the main loop, the finished 128 × 128 tile of scores sits in fast shared memory. Each
+    <i>warp</i> (a team of 32 threads) takes one token's row of 128 scores, with 4 scores per thread. The threads find the
+    largest score together by swapping register values (warp shuffles), take it out, and repeat T times. The same pass
+    adds the bias and also collects the best scores of the dead latents for the AuxK loss, so that second selection
+    needs no extra matrix product.</p>
+
+  <figure class="wide">
+    <div class="card">
+      <svg class="diagram" viewBox="0 0 900 250" role="img" aria-label="Inside the fused encoder: the grid of scores is computed one tile at a time on the chip. In a tile, one warp handles each token's row of 128 scores and keeps the T largest as candidates. A top-k over all candidates gives the winners.">
+        <text x="20" y="28" class="t-bold">scores of the batch, in tiles</text>
+        <g id="enc-grid"></g>
+        <text x="20" y="214" class="t-sm t-accent">computed one tile at a time,</text>
+        <text x="20" y="231" class="t-sm t-accent">never written to memory</text>
+        <rect x="350" y="50" width="150" height="150" rx="4" class="kernel"/>
+        <rect x="350" y="108" width="150" height="12" class="fill-accent" opacity=".55"/>
+        <text x="425" y="28" class="t-mid t-bold">one tile, on the chip</text>
+        <text x="425" y="44" class="t-mid t-xs t-muted">128 tokens × 128 latents</text>
+        <text x="425" y="220" class="t-mid t-sm">one warp per token row</text>
+        <line x1="156" y1="78" x2="350" y2="50" class="zoom"/>
+        <line x1="156" y1="106" x2="350" y2="200" class="zoom"/>
+        <g id="enc-bars"></g>
+        <text x="640" y="28" class="t-mid t-bold">one row: 128 scores</text>
+        <text x="640" y="220" class="t-mid t-sm">keep the T largest</text>
+        <line x1="500" y1="108" x2="556" y2="62" class="zoom"/>
+        <line x1="500" y1="120" x2="556" y2="190" class="zoom"/>
+        <line x1="728" y1="125" x2="762" y2="125" class="arrow-accent" marker-end="url(#ah-accent)"/>
+        <g id="enc-cands"></g>
+        <text x="830" y="28" class="t-mid t-bold">candidates</text>
+        <text x="830" y="44" class="t-mid t-xs t-muted">T from every tile</text>
+        <line x1="830" y1="150" x2="830" y2="176" class="arrow" marker-end="url(#ah)"/>
+        <rect x="770" y="180" width="120" height="40" rx="6" class="lib"/>
+        <text x="830" y="205" class="t-mid t-sm">top-k → winners</text>
+      </svg>
+    </div>
+    <figcaption><b>The fused encoder.</b> The full grid of scores exists only one tile at a time, inside the chip.
+      Only the pink candidates leave it.</figcaption>
+  </figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="backward">
+  <h2><span class="num">05</span>Idea 2: gradients one latent at a time</h2>
+  <p class="sub">Sort once, read each weight row once, and write each gradient row once.</p>
+  <p>The backward pass needs two things for every chosen latent. One is the gradient of its score. The other is the
+    gradient of its dictionary row, which is a sum over all the tokens that chose it.</p>
+  <p>In trained SAEs, popularity is very uneven. The most popular latent is in the top k of 27% to 85% of the
+    tokens of a batch, and the top 1% of latents receive about 30% of all selections. A simple kernel with one block
+    per token reads the popular latent's weight row again for every token that chose it. Then all those blocks try to
+    add into the same gradient row at once, with <i>atomic</i> additions. Those additions wait in line, and their
+    order changes from run to run, so the result changes slightly too.</p>
+
+  <figure class="wide">
+    <div class="card">
+      <svg class="diagram" viewBox="0 0 900 330" role="img" aria-label="Left: with one block per token, the weight row of a popular latent is read once per token, and the blocks collide when they add into its gradient row. Right: the selections are sorted by latent once; one block per latent reads the weight row once, computes all gradients, and writes the gradient row once.">
+        <!-- left -->
+        <text x="10" y="24" class="t-lg">One block per token</text>
+        <text x="10" y="44" class="t-sm t-muted">four tokens all chose latent 7</text>
+        <rect x="150" y="62" width="130" height="34" rx="6" class="tensor"/>
+        <text x="215" y="84" class="t-mid t-sm">weight row 7</text>
+        <g id="bw-left"></g>
+        <rect x="150" y="262" width="130" height="34" rx="6" class="big"/>
+        <text x="215" y="284" class="t-mid t-sm">gradient row 7</text>
+        <text x="290" y="84" class="t-sm t-muted">read 4 times</text>
+        <text x="290" y="276" class="t-sm" style="fill:var(--warn)">4 atomic adds collide,</text>
+        <text x="290" y="292" class="t-sm" style="fill:var(--warn)">order varies by run</text>
+
+        <line x1="440" y1="20" x2="440" y2="310" class="rule"/>
+
+        <!-- right -->
+        <text x="470" y="24" class="t-lg">Ours: sort by latent, one block per latent</text>
+        <g id="bw-right"></g>
+        <text x="470" y="56" class="t-sm t-muted">selections sorted by latent, once</text>
+        <rect x="610" y="140" width="280" height="168" rx="10" class="kernel"/>
+        <text x="626" y="164" class="t-bold">block for latent 7</text>
+        <rect x="626" y="176" width="150" height="24" rx="4" class="tensor"/>
+        <text x="701" y="193" class="t-mid t-sm">weight row 7</text>
+        <text x="786" y="193" class="t-sm t-accent">loaded once</text>
+        <text x="626" y="226" class="t-sm">for each token t of the run:</text>
+        <text x="640" y="246" class="t-sm">score gradient = g<tspan dy="3" class="t-xs">t</tspan><tspan dy="-3"> · row 7</tspan></text>
+        <text x="640" y="266" class="t-sm">add v<tspan dy="3" class="t-xs">t</tspan><tspan dy="-3"> · g</tspan><tspan dy="3" class="t-xs">t</tspan><tspan dy="-3"> to the row gradient</tspan></text>
+        <rect x="626" y="276" width="150" height="24" rx="4" class="big"/>
+        <text x="701" y="293" class="t-mid t-sm">gradient row 7</text>
+        <text x="786" y="293" class="t-sm t-accent">written once</text>
+      </svg>
+    </div>
+    <figcaption><b>The fused backward kernels.</b> After one radix sort, all selections of a latent sit next to each
+      other (a <i>run</i>). A single block walks the run, keeps the weight row in its registers, and writes the
+      gradient row once, with no atomic additions. The encoder's gradients reuse the same sorted order.</figcaption>
+  </figure>
+
+  <p>This brings two benefits. The weight row of each latent is read only once per step. And because each output row
+    belongs to exactly one block, which always adds its terms in the same order, <b>the gradients are identical on
+    every run</b>. When we tried atomic additions in place of the sort, the whole step was 21% slower on average on
+    the RTX 2080 Ti.</p>
+
+  <h3>The whole step</h3>
+  <p>Put together, the training step has no table with an entry for every token and every latent. The AuxK loss
+    reuses the same kernels a second time, on the dead latents. For <code>sae_lens</code>, which needs to count how
+    often each latent fires, we hand over a compact sparse tensor. So the step is a drop-in replacement in the
+    existing trainer.</p>
+
+  <figure class="wide">
+    <div class="card">
+      <div class="legend-row">
+        <span><i class="sw kernel"></i>our CUDA kernels</span>
+        <span><i class="sw lib"></i>PyTorch operations</span>
+        <span><i class="sw tensor"></i>data</span>
+      </div>
+      <svg class="diagram" viewBox="0 0 910 262" role="img" aria-label="The fused training step. Forward: x, fused encoder, candidates, top-k, values, sparse decode, reconstruction and loss. Backward: gradient of the reconstruction, fused decoder backward, gradients of values and decoder weights, ReLU mask, fused encoder backward, gradients of encoder weights and bias; and a sparse decode for the input gradient.">
+        <text x="0" y="16" class="t-xs t-muted">FORWARD</text>
+        <rect x="0" y="28" width="52" height="44" rx="6" class="tensor"/><text x="26" y="55" class="t-mid">x</text>
+        <rect x="76" y="28" width="164" height="44" rx="6" class="kernel"/><text x="158" y="47" class="t-mid t-bold">fused encoder</text><text x="158" y="63" class="t-mid t-xs">product + top T per tile</text>
+        <rect x="264" y="28" width="110" height="44" rx="6" class="tensor"/><text x="319" y="47" class="t-mid">candidates</text><text x="319" y="63" class="t-mid t-xs t-muted">1,280 per token</text>
+        <rect x="398" y="28" width="80" height="44" rx="6" class="lib"/><text x="438" y="55" class="t-mid">top-k</text>
+        <rect x="502" y="28" width="96" height="44" rx="6" class="tensor"/><text x="550" y="47" class="t-mid">k values</text><text x="550" y="63" class="t-mid t-xs t-muted">per token</text>
+        <rect x="622" y="28" width="134" height="44" rx="6" class="kernel"/><text x="689" y="55" class="t-mid t-bold">sparse decode</text>
+        <rect x="780" y="28" width="126" height="44" rx="6" class="tensor"/><text x="843" y="55" class="t-mid">x̂ and loss</text>
+        <line x1="52" y1="50" x2="74" y2="50" class="arrow" marker-end="url(#ah)"/>
+        <line x1="240" y1="50" x2="262" y2="50" class="arrow" marker-end="url(#ah)"/>
+        <line x1="374" y1="50" x2="396" y2="50" class="arrow" marker-end="url(#ah)"/>
+        <line x1="478" y1="50" x2="500" y2="50" class="arrow" marker-end="url(#ah)"/>
+        <line x1="598" y1="50" x2="620" y2="50" class="arrow" marker-end="url(#ah)"/>
+        <line x1="756" y1="50" x2="778" y2="50" class="arrow" marker-end="url(#ah)"/>
+
+        <text x="0" y="108" class="t-xs t-muted">BACKWARD</text>
+        <line x1="843" y1="72" x2="843" y2="116" class="arrow" marker-end="url(#ah)"/>
+        <rect x="780" y="120" width="126" height="44" rx="6" class="tensor"/><text x="843" y="147" class="t-mid">∂x̂</text>
+        <rect x="604" y="120" width="152" height="44" rx="6" class="kernel"/><text x="680" y="139" class="t-mid t-bold">fused decoder</text><text x="680" y="155" class="t-mid t-bold">backward</text>
+        <rect x="474" y="120" width="106" height="44" rx="6" class="tensor"/><text x="527" y="139" class="t-mid t-sm">∂ values,</text><text x="527" y="155" class="t-mid t-sm">∂ decoder</text>
+        <rect x="368" y="120" width="82" height="44" rx="6" class="lib"/><text x="409" y="147" class="t-mid">ReLU mask</text>
+        <rect x="196" y="120" width="148" height="44" rx="6" class="kernel"/><text x="270" y="139" class="t-mid t-bold">fused encoder</text><text x="270" y="155" class="t-mid t-bold">backward</text>
+        <rect x="40" y="120" width="132" height="44" rx="6" class="tensor"/><text x="106" y="139" class="t-mid t-sm">∂ encoder weights</text><text x="106" y="155" class="t-mid t-sm">and bias</text>
+        <line x1="780" y1="142" x2="758" y2="142" class="arrow" marker-end="url(#ah)"/>
+        <line x1="604" y1="142" x2="582" y2="142" class="arrow" marker-end="url(#ah)"/>
+        <line x1="474" y1="142" x2="452" y2="142" class="arrow" marker-end="url(#ah)"/>
+        <line x1="368" y1="142" x2="346" y2="142" class="arrow" marker-end="url(#ah)"/>
+        <line x1="196" y1="142" x2="174" y2="142" class="arrow" marker-end="url(#ah)"/>
+        <line x1="409" y1="164" x2="409" y2="200" class="arrow" marker-end="url(#ah)"/>
+        <rect x="342" y="204" width="134" height="44" rx="6" class="kernel"/><text x="409" y="231" class="t-mid t-bold">sparse decode</text>
+        <rect x="226" y="204" width="92" height="44" rx="6" class="tensor"/><text x="272" y="231" class="t-mid">∂x</text>
+        <line x1="342" y1="226" x2="320" y2="226" class="arrow" marker-end="url(#ah)"/>
+        <text x="500" y="222" class="t-sm t-muted">The AuxK loss runs the decode and both backward</text>
+        <text x="500" y="240" class="t-sm t-muted">kernels a second time, on the dead latents.</text>
+      </svg>
+    </div>
+    <figcaption><b>Our training step.</b> The selections are sorted by latent once and shared by both fused
+      backward kernels. The same <code>sparse decode</code> kernel computes both the reconstruction and the input
+      gradient, writing each output from one thread, so it is deterministic too.</figcaption>
+  </figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="results">
+  <h2><span class="num">06</span>Results</h2>
+  <p class="sub">About 3× faster, about 3× less energy, and the same SAEs.</p>
+
+  <div class="callout plum">
+    <span class="title">How we tested</span>
+    <p>We trained one TopK SAE on the middle layer of four language models: Gemma 3 270M, Qwen3 0.6B, Gemma 3 1B
+      and Qwen3 1.7B, on WikiText-103, in 32-bit floats. The main GPU is an RTX 2080 Ti, and we repeated the comparison on
+      an L40S and an RTX 4090. Our main baseline is the dense step of <code>sae_lens</code> under
+      <code>torch.compile</code> with CUDA graphs, which was the fastest dense step we could find. All speed results use
+      the trained weights and real batches. Random test inputs flatter some designs, as the threshold story above showed.</p>
+  </div>
+
+  <p>The single table on this page sums up the main result.</p>
+  <figure>
+    <div class="card table-wrap">
+      <table class="summary-table">
+        <thead>
+          <tr>
+            <th>SAE of</th>
+            <th class="num">Faster than <code>torch.compile</code><br>(RTX 2080 Ti)</th>
+            <th class="num">Less energy<br>per step</th>
+            <th class="num">Explained variance<br>dense → ours</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td class="model">Gemma 3 270M<small>20k latents</small></td><td class="num hi">3.0×</td><td class="num">3.0×</td><td class="num">0.972 → 0.972</td></tr>
+          <tr><td class="model">Qwen3 0.6B<small>32k latents</small></td><td class="num hi">2.9×</td><td class="num">2.9×</td><td class="num">0.992 → 0.992</td></tr>
+          <tr><td class="model">Gemma 3 1B<small>36k latents</small></td><td class="num hi">3.0×</td><td class="num">3.2×</td><td class="num">0.961 → 0.961</td></tr>
+          <tr><td class="model">Qwen3 1.7B<small>32k latents</small></td><td class="num hi">3.1×</td><td class="num">3.1×</td><td class="num">0.979 → 0.979</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <figcaption>Explained variance is the share of the activation's variance that the SAE reconstructs, as a mean
+      over four seeds. Higher is better.</figcaption>
+  </figure>
+
+  <h3>Step time and energy</h3>
+  <p>On every model and every GPU, our step is the fastest. Moving from our unfused kernels to the fused ones
+    alone gives another 1.26–1.43×. Since the GPU draws about the same power in every step, a shorter step also means
+    proportionally less energy.</p>
+
+  <figure class="wide">
+    <div class="card">
+      <div class="chart-head">
+        <div>
+          <div class="chart-title" id="step-title">Training step time, relative to the compiled dense step</div>
+          <div class="chart-sub" id="step-sub">Shorter is better. Trained SAEs, one step of 4,096 tokens.</div>
+        </div>
+        <div class="controls">
+          <div class="seg" id="step-metric" role="group" aria-label="Metric">
+            <button data-v="time" aria-pressed="true">Time</button>
+            <button data-v="energy" aria-pressed="false">Energy</button>
+          </div>
+          <div class="seg" id="step-gpu" role="group" aria-label="GPU">
+            <button data-v="2080" aria-pressed="true">RTX 2080 Ti</button>
+            <button data-v="l40s" aria-pressed="false">L40S</button>
+            <button data-v="4090" aria-pressed="false">RTX 4090</button>
+          </div>
+        </div>
+      </div>
+      <div class="legend" id="step-legend"></div>
+      <div class="chart" id="chart-step"></div>
+    </div>
+    <figcaption><b>Hover a bar for the exact time.</b> The labels give how many times faster (or more frugal) our
+      step is than the compiled dense step. Energy comes from the GPU's own counter (NVML).</figcaption>
+  </figure>
+
+  <p>The speedup is a little smaller on the newer GPUs. The L40S has about 7× the arithmetic speed of the RTX 2080 Ti
+    but only 1.4× its memory bandwidth. Matrix products get much faster, while the optimizer, which only streams the
+    weights through memory and is the same in every step, barely does. On the L40S it takes about a quarter of our step's time.</p>
+  <ul class="clean">
+    <li><b>Not just fewer kernel launches.</b> Recording the whole dense step as one CUDA graph changes its time by
+      less than 1%. With CUDA graphs on both sides, our step is still 2.9–3.3× faster.</li>
+    <li><b>Against newer sparse kernels.</b> On the L40S, FlexSAE's sparse decoder kernels are 1.05–1.19× faster than
+      OpenAI's, and our step is 1.40–1.58× faster than the step with FlexSAE's kernels.</li>
+  </ul>
+
+  <h3>Where the time goes now</h3>
+  <p>A useful yardstick is the time of <b>one dense encoder product</b>, the work that no TopK step can avoid. The
+    dense step costs 11 to 15 of these. Ours costs 3.5 to 4.7.</p>
+
+  <figure class="wide">
+    <div class="card">
+      <div class="chart-head">
+        <div>
+          <div class="chart-title">GPU time of one step, measured in dense encoder products</div>
+          <div class="chart-sub">RTX 2080 Ti, trained SAEs. The vertical line at 1 is the floor for any TopK step.</div>
+        </div>
+      </div>
+      <div class="legend" id="parts-legend"></div>
+      <div class="chart" id="chart-parts"></div>
+    </div>
+    <figcaption><b>The dense step against ours, part by part.</b> In our step, the encoder product is a large share
+      of the total, as it should be: it is the one part that has to stay dense.</figcaption>
+  </figure>
+
+  <p>Broken down by part, the gains are very uneven. The decoder and gradient kernels are about 3–8× faster than their
+    dense versions. The encoder barely changes. Our fused encoder product on its own is in fact a bit slower than
+    NVIDIA's cuBLAS, but because it absorbs the whole selection, encoder plus top-k together still come out
+    1.07–1.24× ahead.</p>
+
+  <figure class="wide">
+    <div class="card">
+      <div class="chart-head">
+        <div>
+          <div class="chart-title">Speedup of each part over the same part of the dense step</div>
+          <div class="chart-sub">RTX 2080 Ti, from the GPU profiler. 1× means no change.</div>
+        </div>
+        <div class="seg" id="ps-model" role="group" aria-label="Model">
+          <button data-v="0" aria-pressed="false">Gemma 270M</button>
+          <button data-v="1" aria-pressed="true">Qwen 0.6B</button>
+          <button data-v="2" aria-pressed="false">Gemma 1B</button>
+          <button data-v="3" aria-pressed="false">Qwen 1.7B</button>
+        </div>
+      </div>
+      <div class="chart" id="chart-partspeed"></div>
+    </div>
+    <figcaption><b>Every part with sparse work speeds up, and the optimizer stays the same.</b> Element-wise
+      operations speed up too, mostly because they no longer touch tables with an entry for every token and
+      latent.</figcaption>
+  </figure>
+
+  <h3>Memory traffic</h3>
+  <p>We counted the bytes each step moves to and from GPU memory with NVIDIA's hardware counters (Nsight Compute)
+    on the RTX 4090. For the scores and the selection, our step moves 6.8–10.5× fewer bytes than the unfused step. For the
+    whole step it moves 1.6–2.5× fewer. About half of what remains is the optimizer reading and writing the weights,
+    which is the same in every step.</p>
+
+  <figure class="wide">
+    <div class="card">
+      <div class="chart-head">
+        <div>
+          <div class="chart-title">Data moved to and from GPU memory in one training step</div>
+          <div class="chart-sub">Gigabytes, reads plus writes. RTX 4090, trained SAEs. The dense step here is uncompiled.</div>
+        </div>
+      </div>
+      <div class="legend" id="dram-legend"></div>
+      <div class="chart" id="chart-dram"></div>
+    </div>
+    <figcaption><b>Less data moved, less time spent waiting on memory.</b> The labels give our step's total.</figcaption>
+  </figure>
+
+  <h3>Do the SAEs still learn the same thing?</h3>
+  <p>Speed is worthless if the result changes. For each model, we trained a dense and a fused SAE from four seeds. A
+    dense run and a fused run with the same seed start from the same weights and see the data in the same order.</p>
+
+  <figure class="wide">
+    <div class="card">
+      <div class="chart-head">
+        <div>
+          <div class="chart-title" id="q-title">Explained variance of the trained SAEs</div>
+          <div class="chart-sub" id="q-sub">Mean over four seeds, with ± one standard deviation. Higher is better.</div>
+        </div>
+        <div class="seg" id="q-metric" role="group" aria-label="Quality metric">
+          <button data-v="ev" aria-pressed="true">Explained variance</button>
+          <button data-v="ce" aria-pressed="false">Loss increase</button>
+        </div>
+      </div>
+      <div class="legend" id="q-legend"></div>
+      <div class="chart" id="chart-quality"></div>
+    </div>
+    <figcaption><b>The two markers sit on top of each other.</b> For each pair of runs from the same seed, the
+      explained variance differs by at most 0.0003. The loss increase is how much worse the language model predicts
+      the next token when the SAE's reconstruction replaces the real activation. Here too, the differences are
+      smaller than the spread between seeds.</figcaption>
+  </figure>
+
+  <p>In full training runs, which also include running the language model to produce activations, our SAEs needed
+    20–38% fewer hours and 36–45% less energy per billion tokens. In a ten-times longer run on Gemma 3 270M (205 million
+    tokens), the dense and the fused SAE reached the same explained variance, 0.981, and our step was 3.5× faster than
+    the dense step.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="lessons">
+  <h2><span class="num">07</span>What we learned along the way</h2>
+  <ul class="clean">
+    <li><b>Benchmark on trained models, not random data.</b> On random inputs every token's scores look alike and
+      popularity is flat. There the global-threshold encoder was the fastest design. On trained SAEs it recomputed
+      almost 9 tokens in 10.</li>
+    <li><b>Balancing work across blocks helps less than expected.</b> Sorting gives a popular latent's block far more
+      work than the others. A “chunk” strategy, which gives every block an equal slice in the style of Merrill and Garland's
+      merge-based method, was the fastest for the backward kernels alone. In the full step it was no faster than the
+      sort, and on Qwen3 1.7B it was 13% slower, so we kept the simpler sort.</li>
+    <li><b>The cache was already doing our job.</b> We built a decoder that loads each weight row once for a whole
+      tile of tokens. It was 1.1–4.3× slower than the plain decoder, because the GPU's L2 cache already served
+      89–93% of the repeated reads.</li>
+    <li><b>Dead latents depend on the setup, not on the kernels.</b> Gemma's activations share a large common offset.
+      Starting the decoder bias at the mean activation and using a dead window of 500 steps revived most dead
+      latents. Dense and fused runs end with nearly the same number of dead latents.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="limits">
+  <h2><span class="num">08</span>Limitations</h2>
+  <ul class="clean">
+    <li>Our kernels support TopK SAEs in 32-bit floats only, and they do not use tensor cores. They cannot yet train
+      JumpReLU SAEs (the kind in Gemma Scope), BatchTopK SAEs or SAEs in 16-bit floats.</li>
+    <li>Most of our training runs have 20.5 million tokens. Published SAEs are trained on billions.</li>
+    <li>We chose T with a model in which a token's winners land in tiles independently. We tested this on four SAEs. If
+      a new SAE breaks the assumption, more tokens fall back to the dense path. The step gets slower, but the selection
+      stays exact.</li>
+    <li>The peak memory of our step is not lower than that of the compiled dense step on three of the four SAEs.</li>
+    <li>The hardware counters were only available on the RTX 4090, so all memory-traffic numbers come from there.</li>
+  </ul>
+
+  <h3>Try it</h3>
+  <p>The fused step is available as a library for <code>sae_lens</code> at
+    <a href="https://github.com/gamemaker1/fused-kernels-sae">gamemaker1/fused-kernels-sae</a>. It registers a new
+    architecture, <code>fused_topk</code>. To train with it, use <code>FusedTopKTrainingSAEConfig</code> in place of
+    <code>TopKTrainingSAEConfig</code>. The <a href="https://github.com/HariAakash646/PAIA-Project">project
+    repository</a> has every kernel, baseline, test, job script and result file, with the command for each figure of the
+    report.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="refs">
+  <h2><span class="num">09</span>References</h2>
+  <ol class="refs">
+    <li>Elhage et al. <a href="https://transformer-circuits.pub/2022/toy_model/index.html">Toy Models of Superposition</a>. 2022.</li>
+    <li>Cunningham et al. Sparse Autoencoders Find Highly Interpretable Features in Language Models. 2023.</li>
+    <li>Bricken et al. <a href="https://transformer-circuits.pub/2023/monosemantic-features/index.html">Towards Monosemanticity: Decomposing Language Models With Dictionary Learning</a>. 2023.</li>
+    <li>Gao et al. Scaling and Evaluating Sparse Autoencoders. 2024. (TopK SAEs, the AuxK loss, and the OpenAI kernels.)</li>
+    <li>Lieberum et al. Gemma Scope: Open Sparse Autoencoders Everywhere All At Once on Gemma 2. 2024.</li>
+    <li>Bloom et al. <a href="https://github.com/decoderesearch/SAELens">SAELens</a>. 2024.</li>
+    <li>EleutherAI. <a href="https://github.com/EleutherAI/sparsify">sparsify</a>. 2024.</li>
+    <li>NVIDIA. <a href="https://github.com/NVIDIA/cutlass">CUTLASS</a> and <a href="https://github.com/NVIDIA/cccl">CUB</a>.</li>
+    <li>Merrill and Garland. Merge-Based Parallel Sparse Matrix-Vector Multiplication. SC 2016.</li>
+    <li>Rajamanoharan et al. Jumping Ahead: Improving Reconstruction Fidelity with JumpReLU Sparse Autoencoders. 2024.</li>
+    <li>Bussmann et al. BatchTopK Sparse Autoencoders. 2024.</li>
+  </ol>
+</section>
+
+</main>
+
+<footer>
+  Hari Aakash K, Vedant Kulkarni and Yajat Rangnekar · Programming AI Accelerators ·
+  <a href="https://github.com/HariAakash646/PAIA-Project">Code</a> ·
+  <a href="assets/report.pdf">Report</a> · <a href="assets/slides.pdf">Slides</a>
+</footer>
+
+<div class="tooltip" id="tooltip" role="status"></div>
+<script src="assets/main.js"></script>
+</body>
+</html>
