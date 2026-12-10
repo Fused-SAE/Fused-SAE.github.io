@@ -521,21 +521,21 @@
         <thead>
           <tr>
             <th>SAE of</th>
-            <th class="num">Faster than <code>torch.compile</code><br>(RTX 2080 Ti)</th>
+            <th class="num">Faster than<br><code>torch.compile</code></th>
+            <th class="num">Faster than<br>OpenAI’s kernels</th>
             <th class="num">Less energy<br>per step</th>
-            <th class="num">Explained variance<br>dense → ours</th>
           </tr>
         </thead>
         <tbody>
-          <tr><td class="model">Gemma 3 270M<small>20k latents</small></td><td class="num hi">3.0×</td><td class="num">3.0×</td><td class="num">0.972 → 0.972</td></tr>
-          <tr><td class="model">Qwen3 0.6B<small>32k latents</small></td><td class="num hi">2.9×</td><td class="num">2.9×</td><td class="num">0.992 → 0.992</td></tr>
-          <tr><td class="model">Gemma 3 1B<small>36k latents</small></td><td class="num hi">3.0×</td><td class="num">3.2×</td><td class="num">0.961 → 0.961</td></tr>
-          <tr><td class="model">Qwen3 1.7B<small>32k latents</small></td><td class="num hi">3.1×</td><td class="num">3.1×</td><td class="num">0.979 → 0.979</td></tr>
+          <tr><td class="model">Gemma 3 270M<small>20k latents</small></td><td class="num hi">3.0×</td><td class="num">1.7×</td><td class="num">3.0×</td></tr>
+          <tr><td class="model">Qwen3 0.6B<small>32k latents</small></td><td class="num hi">2.9×</td><td class="num">1.4×</td><td class="num">2.9×</td></tr>
+          <tr><td class="model">Gemma 3 1B<small>36k latents</small></td><td class="num hi">3.0×</td><td class="num">1.8×</td><td class="num">3.2×</td></tr>
+          <tr><td class="model">Qwen3 1.7B<small>32k latents</small></td><td class="num hi">3.1×</td><td class="num">2.1×</td><td class="num">3.1×</td></tr>
         </tbody>
       </table>
     </div>
-    <figcaption>Explained variance is the share of the activation's variance that the SAE reconstructs, as a mean
-      over four seeds. Higher is better.</figcaption>
+    <figcaption>One training step on the RTX 2080 Ti, with the trained SAEs. “OpenAI’s kernels” is a step that
+      uses the sparse kernels released by Gao et al. (2024). Energy is compared with the compiled dense step.</figcaption>
   </figure>
 
   <h3>Step time and energy</h3>
