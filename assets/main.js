@@ -236,7 +236,7 @@
         check = `In tile ${ft + 1}, even the smallest candidate (${m}) is at least X = ${a.X}, so this tile might be hiding a winner.`;
       }
       $('#toy-steps').innerHTML = [
-        `Each tile keeps its ${T} largest scores: ${a.allCand.length} candidates instead of ${N}. (In the real kernel, 1,280 instead of 32,768.)`,
+        `Each tile keeps its ${T} largest scores: ${a.allCand.length} candidates instead of ${N}. (For Qwen3 0.6B, the real kernel keeps 1,280 of 32,768.)`,
         `The top ${K} of the candidates are ${names.slice(0, -1).join(', ')} and ${names[K - 1]}. The ${K}th largest is X = ${a.X}.`,
         check,
       ].map((t, i) => `<div class="toy-step"><span class="n">${i + 1}</span><span>${t}</span></div>`).join('');

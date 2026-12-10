@@ -461,7 +461,7 @@
         <text x="0" y="16" class="t-xs t-muted">FORWARD</text>
         <rect x="0" y="28" width="52" height="44" rx="6" class="tensor"/><text x="26" y="55" class="t-mid">x</text>
         <rect x="76" y="28" width="164" height="44" rx="6" class="kernel"/><text x="158" y="47" class="t-mid t-bold">fused encoder</text><text x="158" y="63" class="t-mid t-xs">product + top T per tile</text>
-        <rect x="264" y="28" width="110" height="44" rx="6" class="tensor"/><text x="319" y="47" class="t-mid">candidates</text><text x="319" y="63" class="t-mid t-xs t-muted">1,280 per token</text>
+        <rect x="264" y="28" width="110" height="44" rx="6" class="tensor"/><text x="319" y="47" class="t-mid">candidates</text><text x="319" y="63" class="t-mid t-xs t-muted">T from each tile</text>
         <rect x="398" y="28" width="80" height="44" rx="6" class="lib"/><text x="438" y="55" class="t-mid">top-k</text>
         <rect x="502" y="28" width="96" height="44" rx="6" class="tensor"/><text x="550" y="47" class="t-mid">k values</text><text x="550" y="63" class="t-mid t-xs t-muted">per token</text>
         <rect x="622" y="28" width="134" height="44" rx="6" class="kernel"/><text x="689" y="55" class="t-mid t-bold">sparse decode</text>
@@ -733,8 +733,8 @@
     <li>Merrill and Garland. Merge-Based Parallel Sparse Matrix-Vector Multiplication. SC 2016.</li>
     <li>Rajamanoharan et al. Jumping Ahead: Improving Reconstruction Fidelity with JumpReLU Sparse Autoencoders. 2024.</li>
     <li>Bussmann et al. BatchTopK Sparse Autoencoders. 2024.</li>
-    <li>Kulkarni, Aakash K and Rangnekar. <a href="assets/eval1-slides.pdf">Fused Kernels for Sparse Autoencoders: Evaluation 1 slides (PDF)</a>. 2026.</li>
-    <li>Kulkarni, Aakash K and Rangnekar. <a href="assets/eval2-slides.pdf">Fused Kernels for Sparse Autoencoders: Evaluation 2 slides (PDF)</a>. 2026.</li>
+    <li><a href="assets/eval1-slides.pdf">Fused Kernels for Sparse Autoencoders: Evaluation 1 slides (PDF)</a>. 2026.</li>
+    <li><a href="assets/eval2-slides.pdf">Fused Kernels for Sparse Autoencoders: Evaluation 2 slides (PDF)</a>. 2026.</li>
   </ol>
 </section>
 
