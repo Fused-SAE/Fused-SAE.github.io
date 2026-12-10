@@ -1,30 +1,30 @@
 /* Fused Kernels for Training Sparse Autoencoders: project page styles.
-   Colours follow the pink and plum of the report. Chart series colours were checked for
-   colour-blind separation in light and dark mode. */
+   A minimal theme: a white page, gray rules, and one accent colour for text, diagrams and data.
+   The chart series colours were checked for colour-blind separation on white. */
 
 :root {
   color-scheme: light;
-  --bg: #fdfbfc;
+  --bg: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f7f2f5;
-  --ink: #1d1720;
-  --ink-2: #5f5864;
-  --ink-3: #8a828f;
-  --line: #ece5ea;
-  --grid: #ebe6e9;
-  --axis: #c9c2c7;
+  --surface-2: #f6f6f6;
+  --ink: #1a1a1a;
+  --ink-2: #555555;
+  --ink-3: #888888;
+  --line: #e8e8e8;
+  --grid: #eeeeee;
+  --axis: #c4c4c4;
   --accent: #c2477f;
   --accent-ink: #a8336a;
   --accent-soft: #f9dce7;
   --plum: #7e3f8f;
-  --plum-soft: #ecddf0;
+  --plum-soft: #f3ecf5;
   --rose: #f2b5cb;
-  --tensor-fill: #f4f1f3;
-  --tensor-stroke: #a59ca3;
-  --lib-fill: #e2dde0;
-  --lib-stroke: #8c8489;
+  --tensor-fill: #f5f5f5;
+  --tensor-stroke: #a6a6a6;
+  --lib-fill: #e6e6e6;
+  --lib-stroke: #8c8c8c;
   --warn: #dc3c3d;
-  --warn-soft: #fde3e3;
+  --warn-soft: #fdeaea;
   --cand: #f9dce7;
 
   /* chart series: an entity keeps its colour in every chart */
@@ -38,41 +38,10 @@
   --r3: #df86ad;
   --r4: #f1c3d6;
 
-  --radius: 10px;
-  --shadow: 0 1px 2px rgba(40, 10, 30, .05), 0 4px 18px rgba(40, 10, 30, .05);
+  --radius: 6px;
+  --shadow: none;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) {
-    color-scheme: dark;
-    --bg: #121014; --surface: #17141b; --surface-2: #1e1a22;
-    --ink: #efe9f0; --ink-2: #b0a7b5; --ink-3: #847c89;
-    --line: #2b2630; --grid: #2b2630; --axis: #4a4350;
-    --accent: #e0609a; --accent-ink: #f08bb8; --accent-soft: #3a2030;
-    --plum: #b486c0; --plum-soft: #2e2236; --rose: #6b3550;
-    --tensor-fill: #221e26; --tensor-stroke: #6c6471;
-    --lib-fill: #2e2a32; --lib-stroke: #7d7582;
-    --warn: #eb6263; --warn-soft: #3b1d1f;
-    --s-dense: #6f8ee6; --s-openai: #23a895; --s-unfused: #c98523; --s-ours: #e0609a;
-    --r1: #f3a6c8; --r2: #e0609a; --r3: #b4507f; --r4: #84405f; --cand: #66304d;
-    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 18px rgba(0,0,0,.25);
-  }
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #121014; --surface: #17141b; --surface-2: #1e1a22;
-  --ink: #efe9f0; --ink-2: #b0a7b5; --ink-3: #847c89;
-  --line: #2b2630; --grid: #2b2630; --axis: #4a4350;
-  --accent: #e0609a; --accent-ink: #f08bb8; --accent-soft: #3a2030;
-  --plum: #b486c0; --plum-soft: #2e2236; --rose: #6b3550;
-  --tensor-fill: #221e26; --tensor-stroke: #6c6471;
-  --lib-fill: #2e2a32; --lib-stroke: #7d7582;
-  --warn: #eb6263; --warn-soft: #3b1d1f;
-  --s-dense: #6f8ee6; --s-openai: #23a895; --s-unfused: #c98523; --s-ours: #e0609a;
-  --r1: #f3a6c8; --r2: #e0609a; --r3: #b4507f; --r4: #84405f; --cand: #66304d;
-  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 18px rgba(0,0,0,.25);
 }
 
 * { box-sizing: border-box; }
@@ -315,3 +284,36 @@ footer { border-top: 1px solid var(--line); padding: 30px 20px 50px; text-align:
 @media print {
   .topbar, .seg, .toy-controls { display: none; }
 }
+
+/* ---------- minimal theme ---------- */
+.theme-btn { display: none; }
+.topbar { background: rgba(255, 255, 255, .96); backdrop-filter: none; }
+.hero { background: none; padding-bottom: 24px; }
+.hero h1 { font-weight: 700; }
+.btn { box-shadow: none; border-radius: 6px; background: none; font-weight: 500; color: var(--ink); }
+.btn.primary { background: none; color: var(--accent-ink); border-color: var(--accent); }
+.btn.primary:hover { color: var(--accent); filter: none; }
+.tiles { gap: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.tile { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 18px 20px; }
+.tile + .tile { border-left: 1px solid var(--line); }
+.tile .bar { display: none; }
+.tile .value { color: var(--accent-ink); font-weight: 600; }
+.tile .value small { color: var(--accent-ink); }
+@media (max-width: 820px) {
+  .tile + .tile { border-left: 0; }
+  .tile:nth-child(even) { border-left: 1px solid var(--line); }
+  .tile:nth-child(n+3) { border-top: 1px solid var(--line); }
+}
+section > h2 { font-weight: 650; }
+.callout { background: none; box-shadow: none; border-radius: 0; padding: 4px 0 4px 18px; border-left-width: 2px; }
+.keyidea { border-left-width: 2px; font-weight: 500; }
+details.more { background: none; border-radius: 0; border-width: 1px 0; padding: 10px 0; }
+figure .card { box-shadow: none; border-radius: 6px; border-color: var(--line); }
+.seg { background: none; border-radius: 6px; }
+.seg button { border-radius: 4px; }
+.seg button[aria-pressed="true"] { background: var(--surface-2); box-shadow: none; color: var(--ink); }
+.toy-controls button { background: none; border-radius: 6px; }
+.toy-tile { border-width: 1px; border-radius: 6px; }
+.toy-step .n { background: none; border: 1px solid var(--accent); }
+.toy-verdict { border-radius: 4px; }
+.tooltip { box-shadow: 0 2px 10px rgba(0, 0, 0, .08); border-radius: 4px; }
