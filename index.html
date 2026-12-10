@@ -308,8 +308,8 @@
       </div>
       <div class="toy-controls" role="group" aria-label="Pick a kind of token">
         <button data-mode="typical">Typical token</button>
-        <button data-mode="close">Close call</button>
-        <button data-mode="unlucky">Unlucky token</button>
+        <button data-mode="close">Unnecessary flag</button>
+        <button data-mode="unlucky">Necessary flag</button>
       </div>
       <div class="toy-tiles" id="toy-tiles"></div>
       <div class="toy-legend">
@@ -322,8 +322,8 @@
       <div class="toy-steps" id="toy-steps" aria-live="polite"></div>
       <div class="toy-verdict" id="toy-verdict" aria-live="polite"></div>
     </div>
-    <figcaption><b>Interactive.</b> “Typical” shows the common case. “Close call” puts three winners in one tile;
-      the check flags it even though nothing was lost. “Unlucky” puts all four winners in one tile, so one is cut, and
+    <figcaption><b>Interactive.</b> “Typical” shows the common case. “Unnecessary flag” puts three winners in one tile;
+      the check flags it even though nothing was lost. “Necessary flag” puts all four winners in one tile, so one is cut, and
       the check catches it.</figcaption>
   </figure>
 
@@ -349,10 +349,11 @@
   <h3>Inside the kernel</h3>
   <p>We built the fused encoder on NVIDIA's CUTLASS library for matrix products and replaced its final stage, the
     <i>epilogue</i>. After the main loop, the finished 128 × 128 tile of scores sits in fast shared memory. Each
-    <i>warp</i> (a team of 32 threads) takes one token's row of 128 scores, with 4 scores per thread. The threads find the
-    largest score together by swapping register values (warp shuffles), take it out, and repeat T times. The same pass
-    adds the bias and also collects the best scores of the dead latents for the AuxK loss, so that second selection
-    needs no extra matrix product.</p>
+    <i>warp</i> (a team of 32 threads) takes one token's row of 128 scores, with 4 scores per thread. To find the row's
+    largest score, the threads pass values directly between their registers (a <i>warp shuffle</i>) instead of going
+    through memory. The warp sets that score aside as a candidate and repeats the search until it has T candidates.</p>
+  <p>The same pass does two more jobs. It adds the encoder bias, and it keeps the best scores of the dead latents for
+    the AuxK loss. So the AuxK selection does not need a second matrix product.</p>
 
   <figure class="wide">
     <div class="card">
