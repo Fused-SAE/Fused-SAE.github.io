@@ -686,8 +686,10 @@
       work than the others. A “chunk” strategy, which gives every block an equal slice, was the fastest for the backward kernels alone. In the full step it was no faster than the
       sort, and on Qwen3 1.7B it was 13% slower, so we kept the simpler sort.</li>
     <li><b>The cache was already doing our job.</b> We built a decoder that loads each weight row once for a whole
-      tile of tokens. It was 1.1–4.3× slower than the plain decoder, because the GPU's L2 cache already served
-      89–93% of the repeated reads.</li>
+      tile of tokens. It was 1.1–4.3× slower than the plain decoder, because of the extra work needed to share the
+      rows: each tile first sorts its selections by latent, and then every thread loops over all the selections of
+      the tile. There was also little to save. On the RTX 4090, the GPU's L2 cache already served 89–93% of the
+      plain decoder's repeated reads.</li>
     <li><b>Dead latents come from the training setup, not from our kernels.</b> A latent is dead when it stops
       winning for any token. In both Gemma models, the activations of all tokens point in almost the same direction:
       83–89% of an activation's size is an offset that every token shares. With the default setup of
