@@ -38,7 +38,7 @@
       <a href="#backward">Fused backward</a>
       <a href="#results">Results</a>
       <a href="#lessons">Lessons</a>
-      <a href="#limits">Limitations</a>
+      <a href="#try">Try it</a>
     </nav>
     <button class="theme-btn" id="theme-btn" aria-label="Switch light or dark theme" title="Switch theme">◐</button>
   </div>
@@ -704,20 +704,8 @@
 </section>
 
 <!-- ============================================================ -->
-<section id="limits">
-  <h2><span class="num">08</span>Limitations</h2>
-  <ul class="clean">
-    <li>Our kernels support TopK SAEs in 32-bit floats only, and they do not use tensor cores. They cannot yet train
-      JumpReLU SAEs (the kind in Gemma Scope), BatchTopK SAEs or SAEs in 16-bit floats.</li>
-    <li>Most of our training runs have 20.5 million tokens. Published SAEs are trained on billions.</li>
-    <li>We chose T with a model in which a token's winners land in tiles independently. We tested this on four SAEs. If
-      a new SAE breaks the assumption, more tokens fall back to the dense path. The step gets slower, but the selection
-      stays exact.</li>
-    <li>The peak memory of our step is not lower than that of the compiled dense step on three of the four SAEs.</li>
-    <li>The hardware counters were only available on the RTX 4090, so all memory-traffic numbers come from there.</li>
-  </ul>
-
-  <h3>Try it</h3>
+<section id="try">
+  <h2><span class="num">08</span>Try it</h2>
   <p>The fused step is available as a library for <code>sae_lens</code> at
     <a href="https://github.com/gamemaker1/fused-kernels-sae">gamemaker1/fused-kernels-sae</a>. It registers a new
     architecture, <code>fused_topk</code>. To train with it, use <code>FusedTopKTrainingSAEConfig</code> in place of
