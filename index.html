@@ -683,15 +683,21 @@
       popularity is flat. There the global-threshold encoder was the fastest design. On trained SAEs it recomputed
       almost 9 tokens in 10.</li>
     <li><b>Balancing work across blocks helps less than expected.</b> Sorting gives a popular latent's block far more
-      work than the others. A “chunk” strategy, which gives every block an equal slice in the style of Merrill and Garland's
-      merge-based method, was the fastest for the backward kernels alone. In the full step it was no faster than the
+      work than the others. A “chunk” strategy, which gives every block an equal slice, was the fastest for the backward kernels alone. In the full step it was no faster than the
       sort, and on Qwen3 1.7B it was 13% slower, so we kept the simpler sort.</li>
     <li><b>The cache was already doing our job.</b> We built a decoder that loads each weight row once for a whole
       tile of tokens. It was 1.1–4.3× slower than the plain decoder, because the GPU's L2 cache already served
       89–93% of the repeated reads.</li>
-    <li><b>Dead latents depend on the setup, not on the kernels.</b> Gemma's activations share a large common offset.
-      Starting the decoder bias at the mean activation and using a dead window of 500 steps revived most dead
-      latents. Dense and fused runs end with nearly the same number of dead latents.</li>
+    <li><b>Dead latents come from the training setup, not from our kernels.</b> A latent is dead when it stops
+      winning for any token. In both Gemma models, the activations of all tokens point in almost the same direction:
+      83–89% of an activation's size is an offset that every token shares. With the default setup of
+      <code>sae_lens</code>, the encoder mostly sees this shared part, so the same few latents win for every token. On
+      Gemma 3 270M, 19,944 of the 20,480 latents were dead after 1,500 steps. Two changes fixed this. We start the
+      decoder bias at the mean activation, which subtracts the shared offset before the encoder, so the scores reflect
+      what differs between tokens. And we call a latent dead after 500 steps without a win instead of about 2,400, so
+      the AuxK loss starts reviving it sooner. With these settings, most dead latents became active again on every
+      model. The dense and the fused runs end with nearly the same number of dead latents, so the kernels are not
+      their cause.</li>
   </ul>
 </section>
 
